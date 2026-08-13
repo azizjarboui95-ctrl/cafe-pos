@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Café POS - Temps Réel & Cloud Admin</title>
+    
+    <!-- Firebase SDKs -->
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+
+    <style>
+        * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 0; padding: 0; }
+        body { background: #f4f6f9; display: flex; flex-direction: column; height: 100vh; color: #333; overflow: hidden; }
+        
+        /* Header */
+        header { background: #1e272e; color: white; padding: 10px 20px; display: flex; justify-content: space-between; align-items: center; }
+        .date-box { font-size: 13px; color: #dcdde1; font-weight: 500; }
+        .user-box { display: flex; align-items: center; gap: 10px; }
+        .user-badge { background: #353b48; padding: 5px 12px; border-radius: 20px; font-size: 13px; font-weight: bold; color: #00d2d3; }
+        .live-status { background: #2ed573; color: #1e272e; padding: 4px 10px; border-radius: 12px; font-size: 11px; font-weight: bold; animation: pulse 1.5s infinite; }
+        
+        @keyframes pulse {
+            0% { opacity: 1; }
+            50% { opacity: 0.5; }
+            100% { opacity: 1; }
+        }
+
+        .btn-logout { background: #ff4757; color: white; border: none; padding: 5px 10px; border-radius: 5px; cursor: pointer; font-size: 12px; }
+
+        /* Login Modal Overlay */
+        .modal-overlay { position: fixed; top:0; left:0; width:100%; height:100%; background: rgba(0,0,0,0.85); display: flex; justify-content: center; align-items: center; z-index: 999; }
+        .modal-card { background: white; padding: 30px; border-radius: 12px; text-align: center; width: 340px; box-shadow: 0 10px 25px rgba(0,0,0,0.3); }
+        .modal-card h2 { margin-bottom: 5px; color: #1e272e; }
+        .modal-card input { width: 100%; padding: 10px; margin: 6px 0; border: 2px solid #ddd; border-radius: 6px; font-size: 14px; text-align: left; }
+        .modal-card input:focus { border-color: #6c5ce7; outline: none; }
+        .modal-card button { width: 100%; padding: 12px; background: #6c5ce7; color: white; border: none; border-radius: 6px; font-size: 15px; font-weight: bold; cursor: pointer; margin-top: 10px; }
+        .login-error { color: #ff4757; font-size: 13px; margin-top: 8px; display: none; }
+
+        /* Active Sessions Live Bar for Admin */
+        .active-sessions-bar { background: #2f3542; color: #eccc68; padding: 8px 20px; font-size: 12px; font-weight: bold; display: flex; gap: 15px; align-items: center; border-bottom: 1px solid #57606f; }
+
+        /* Main Layout */
+        .main-container { display: flex; flex: 1; overflow: hidden; }
+        .menu-section { flex: 2; padding: 20px; overflow-y: auto; background: #f4f6f9; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 12px; margin-top: 15px; }
+        .card { background: white; padding: 15px; border-radius: 10px; text-align: center; cursor: pointer; box-shadow: 0 3px 6px rgba(0,0,0,0.05); transition: 0.1s; border: 2px solid transparent; user-select: none; }
+        .card:active { transform: scale(0.96); background: #f0f0f0; }
+        .card h4 { font-size: 15px; margin-bottom: 6px; }
+        .card p { color: #2ed573; font-weight: bold; font-size: 14px; }
+        
+        /* Order Section */
+        .order-section { flex: 1; background: white; padding: 20px; border-left: 1px solid #ddd; display: flex; flex-direction: column; justify-content: space-between; }
+        .ticket { flex: 1; overflow-y: auto; margin: 10px 0; border-top: 1px solid #eee; border-bottom: 1px solid #eee; padding: 10px 0; }
+        .item-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+        .btn-qty { background: #eee; border: none; padding: 4px 8px; cursor: pointer; border-radius: 4px; font-weight: bold; }
+        
+        /* Calculatrice Bā9i Area */
+        .calc-box { background: #f8f9fa; border: 1px solid #e9ecef; border-radius: 8px; padding: 10px; margin-bottom: 10px; }
+        .calc-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 14px; }
+        .calc-input { width: 90px; padding: 4px 8px; border: 1px solid #ccc; border-radius: 4px; font-weight: bold; font-size: 14px; text-align: right; }
+        .quick-cash { display: flex; gap: 5px; margin-top: 5px; }
+        .btn-cash { flex: 1; background: #e0e0e0; border: none; padding: 5px; border-radius: 4px; font-size: 11px; font-weight: bold; cursor: pointer; }
+
+        .total-box { font-size: 18px; font-weight: bold; margin-bottom: 8px; display: flex; justify-content: space-between; }
+        .btn-pay { background: #2ed573; color: white; border: none; padding: 15px; width: 100%; border-radius: 8px; font-size: 18px; cursor: pointer; font-weight: bold; transition: 0.1s; }
+
+        .mod-mode-banner { background: #eccc68; color: #2f3542; padding: 8px; border-radius: 6px; font-weight: bold; text-align: center; font-size: 13px; margin-bottom: 10px; display: none; }
+
+        /* Caisse Section */
+        .caisse-section { background: #2f3542; color: white; padding: 15px 20px; max-height: 230px; overflow-y: auto; border-top: 3px solid #6c5ce7; }
+        .caisse-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+        .stats-cards { display: flex; gap: 20px; margin-bottom: 10px; }
+        .stat-badge { background: #57606f; padding: 6px 12px; border-radius: 6px; font-weight: bold; font-size: 13px; }
+        .stat-badge span { color: #2ed573; }
+        table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: left; }
+        th, td { padding: 6px 10px; border-bottom: 1px solid #57606f; }
+        th { background: #3a404d; color: #ffa502; }
+        
+        .btn-action { border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: bold; }
+        .btn-reset { background: #ff4757; color: white; }
+        .btn-users { background: #00d2d3; color: #1e272e; margin-right: 5px; }
+        .btn-edit { background: #eccc68; color: #2f3542; }
+
+        .users-table { width: 100%; margin-top: 15px; font-size: 12px; color: #333; }
+        .users-table th { background: #eee; color: #333; }
+        .users-table td, .users-table th { border: 1px solid #ddd; padding: 6px; }
+
+        .flash-success { animation: flash 0.3s ease-in-out; }
+        @keyframes flash {
+            0% { background-color: #2ed573; }
+            100% { background-color: white; }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Ecran de Login -->
+    <div class="modal-overlay" id="loginModal">
+        <div class="modal-card">
+            <h2>☕ Café POS</h2>
+            <p style="color: #666; font-size: 13px; margin-bottom: 15px;">Connexion Live Cloud</p>
+            
+            <input type="text" id="userInput" placeholder="Nom d'utilisateur" autocomplete="off">
+            <input type="password" id="passInput" placeholder="Mot de passe" onkeydown="if(event.key==='Enter') login()">
+            
+            <p class="login-error" id="loginError">Utilisateur ou mot de passe incorrect!</p>
+            <button onclick="login()">Se Connecter 🔓</button>
+        </div>
+    </div>
+
+    <!-- Modal Gestion des Serveurs -->
+    <div class="modal-overlay" id="usersModal" style="display: none;">
+        <div class="modal-card" style="width: 450px; text-align: left;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
+                <h3 style="color:#1e272e;">👥 Gestion des Serveurs</h3>
+                <button onclick="closeUsersModal()" style="background:none; border:none; font-size:18px; cursor:pointer;">❌</button>
+            </div>
+
+            <div style="background: #f8f9fa; padding: 12px; border-radius: 6px; margin-bottom: 15px; border: 1px solid #ddd;">
+                <h4 style="font-size:13px; margin-bottom: 8px;">➕ Ajouter / Modifier Serveur</h4>
+                <div style="display: flex; gap: 5px; margin-bottom: 5px;">
+                    <input type="text" id="newUsername" placeholder="Username (ex: sami)" style="flex:1;">
+                    <input type="text" id="newName" placeholder="Nom Complet" style="flex:1;">
+                </div>
+                <div style="display: flex; gap: 5px;">
+                    <input type="password" id="newPassword" placeholder="Mot de passe" style="flex:1;">
+                    <button onclick="saveUser()" style="width: auto; margin:0; padding: 5px 15px; background: #2ed573;">Enregistrer 💾</button>
+                </div>
+            </div>
+
+            <h4 style="font-size:13px;">Liste des Comptes:</h4>
+            <table class="users-table">
+                <thead>
+                    <tr>
+                        <th>User</th>
+                        <th>Nom</th>
+                        <th>Rôle</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody id="usersListTable"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Header -->
+    <header>
+        <div class="date-box" id="liveClock">📅 Chargement...</div>
+        <div class="user-box">
+            <div class="live-status">🔴 TEMPS RÉEL</div>
+            <div class="user-badge" id="currentUserDisplay">👤 Non Connecté</div>
+            <button class="btn-logout" onclick="logout()">Déconnexion 🔒</button>
+        </div>
+    </header>
+
+    <!-- Active Sessions Info (visible tout le temps) -->
+    <div class="active-sessions-bar" id="activeSessionsBar">
+        <span>📡 Serveurs Connectés en Direct:</span>
+        <span id="activeSessionsList" style="color:#00d2d3;">Aucune session active</span>
+    </div>
+
+    <div class="main-container">
+        <!-- Section Menu -->
+        <div class="menu-section">
+            <h2>☕ Menu</h2>
+            <div class="grid" id="menu-items"></div>
+        </div>
+
+        <!-- Section Ticket -->
+        <div class="order-section" id="orderSection">
+            <div class="mod-mode-banner" id="modBanner">
+                ✏️ Modification Commande #<span id="modOrderId"></span>
+                <div id="modAdminNotice" style="font-size: 11px; font-weight: normal; margin-top:2px;"></div>
+            </div>
+            <h3>📋 Ticket en cours</h3>
+            <div class="ticket" id="ticket-list">
+                <p style="color: #888; text-align: center;">Mawjoud hatta chay fil ticket...</p>
+            </div>
+            
+            <div>
+                <!-- Calculatrice Bā9i -->
+                <div class="calc-box">
+                    <div class="total-box">
+                        <span>Total:</span>
+                        <span id="total-price" style="color:#2ed573;">0.000 DT</span>
+                    </div>
+                    <div class="calc-row">
+                        <span>Reçu (💵 Flous):</span>
+                        <input type="number" id="cashGiven" class="calc-input" placeholder="0.0" oninput="calculateChange()">
+                    </div>
+                    <div class="quick-cash">
+                        <button class="btn-cash" onclick="setCash(5)">5 DT</button>
+                        <button class="btn-cash" onclick="setCash(10)">10 DT</button>
+                        <button class="btn-cash" onclick="setCash(20)">20 DT</button>
+                        <button class="btn-cash" onclick="setCash(50)">50 DT</button>
+                    </div>
+                    <div class="calc-row" style="margin-top: 8px; font-weight: bold;">
+                        <span>Bā9i (🔄 Rendu):</span>
+                        <span id="changeAmount" style="color: #e67e22; font-size: 16px;">0.000 DT</span>
+                    </div>
+                </div>
+
+                <button class="btn-pay" id="payBtn" onclick="validerCommande()">Valider & Payer 💵</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Section Historique -->
+    <div class="caisse-section" id="caisseSection">
+        <div class="caisse-header">
+            <h3 id="sectionTitle">📊 Historique en Direct</h3>
+            <div>
+                <button class="btn-action btn-users" id="usersBtn" onclick="openUsersModal()" style="display:none;">👥 Gérer Serveurs</button>
+                <button class="btn-action btn-reset" id="resetBtn" onclick="resetCaisse()" style="display:none;">Réinitialiser Caisse 🔄</button>
+            </div>
+        </div>
+        <div class="stats-cards">
+            <div class="stat-badge">Total Ventes: <span id="stat-total">0.000 DT</span></div>
+            <div class="stat-badge">Nombre Commandes: <span id="stat-count" style="color: #ffa502;">0</span></div>
+        </div>
+        <table>
+            <thead>
+                <tr>
+                    <th>Heure</th>
+                    <th>Serveur</th>
+                    <th>Détails</th>
+                    <th>Total</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody id="history-list">
+                <tr><td colspan="5" style="text-align:center; color:#a4b0be;">Hatta commande ma tet9aydet...</td></tr>
+            </tbody>
+        </table>
+    </div>
+
+    <script>
+        // 1. CONFIGURATION FIREBASE (Remplace avec ton propre Firebase Config)
+        const firebaseConfig = {
+            apiKey: "AIzaSyCUHwEYaPGLVCUso2PJ5fd3hpNqw-HHshc",
+  authDomain: "mycup-8ec53.firebaseapp.com",
+  projectId: "mycup-8ec53",
+  storageBucket: "mycup-8ec53.firebasestorage.app",
+  messagingSenderId: "1047264719163",
+  appId: "1:1047264719163:web:b5d6b909a3214b4bedc71e",
+  measurementId: "G-VBTJFC5NL5"
+        };
+
+        // Initialize Firebase
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database();
+
+        // Data State
+        let users = [
+            { username: 'admin', password: '123', name: 'Admin (Moul Kahwa)', role: 'admin' },
+            { username: 'sami',  password: '000', name: 'Sami',               role: 'staff' }
+        ];
+
+        let currentUser = null;
+        let dailyOrders = [];
+        let currentOrder = [];
+        let editingOrderId = null;
+
+        const menu = [
+            { id: 1, name: 'Express', price: 1.800 },
+            { id: 2, name: 'Direct', price: 2.200 },
+            { id: 3, name: 'Cappuccino', price: 3.000 },
+            { id: 4, name: 'Jus d’Orange', price: 3.500 },
+            { id: 5, name: 'Eau Minérale 0.5L', price: 1.000 },
+            { id: 6, name: 'Crêpe Chocolat', price: 5.000 }
+        ];
+
+        // --- REALTIME SYNC WITH FIREBASE ---
+        
+        // Listen to Users from DB
+        db.ref('users').on('value', snapshot => {
+            const val = snapshot.val();
+            if(val) {
+                users = Object.values(val);
+            } else {
+                db.ref('users').set(users); // Init default if empty
+            }
+        });
+
+        // Listen to Live Orders
+        db.ref('orders').on('value', snapshot => {
+            const val = snapshot.val();
+            dailyOrders = val ? Object.values(val) : [];
+            dailyOrders.sort((a,b) => b.id - a.id); // Recent first
+            updateCaisse();
+        });
+
+        // Listen to Active Sessions (Serveurs Connectés en Direct)
+        db.ref('active_sessions').on('value', snapshot => {
+            const val = snapshot.val();
+            const listContainer = document.getElementById('activeSessionsList');
+            if(val) {
+                const activeList = Object.values(val).map(s => `🟢 <strong>${s.name}</strong> (${s.role.toUpperCase()})`).join(' | ');
+                listContainer.innerHTML = activeList;
+            } else {
+                listContainer.innerText = "Aucune session active";
+            }
+        });
+
+        function updateClock() {
+            const now = new Date();
+            const options = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' };
+            document.getElementById('liveClock').innerText = "📅 " + now.toLocaleDateString('fr-FR', options);
+        }
+        setInterval(updateClock, 1000);
+        updateClock();
+
+        function login() {
+            const userVal = document.getElementById('userInput').value.trim().toLowerCase();
+            const passVal = document.getElementById('passInput').value;
+            const errorMsg = document.getElementById('loginError');
+
+            const foundUser = users.find(u => u.username.toLowerCase() === userVal && u.password === passVal);
+
+            if (foundUser) {
+                currentUser = foundUser;
+                errorMsg.style.display = 'none';
+                document.getElementById('loginModal').style.display = 'none';
+                document.getElementById('currentUserDisplay').innerText = `👤 ${currentUser.name} (${currentUser.role.toUpperCase()})`;
+                
+                document.getElementById('userInput').value = '';
+                document.getElementById('passInput').value = '';
+
+                // Register Session in Firebase
+                db.ref('active_sessions/' + currentUser.username).set({
+                    username: currentUser.username,
+                    name: currentUser.name,
+                    role: currentUser.role,
+                    loginTime: new Date().toLocaleTimeString('fr-FR')
+                });
+
+                // Remove session on window close
+                db.ref('active_sessions/' + currentUser.username).onDisconnect().remove();
+
+                if(currentUser.role === 'admin') {
+                    document.getElementById('sectionTitle').innerText = "📊 Caisse Générale (Live All Users)";
+                    document.getElementById('resetBtn').style.display = 'inline-block';
+                    document.getElementById('usersBtn').style.display = 'inline-block';
+                } else {
+                    document.getElementById('sectionTitle').innerText = `📋 Mes Commandes Aujourd'hui (${currentUser.name})`;
+                    document.getElementById('resetBtn').style.display = 'none';
+                    document.getElementById('usersBtn').style.display = 'none';
+                }
+                updateCaisse();
+            } else {
+                errorMsg.style.display = 'block';
+            }
+        }
+
+        function logout() {
+            if(currentUser) {
+                db.ref('active_sessions/' + currentUser.username).remove();
+            }
+            currentUser = null;
+            document.getElementById('loginModal').style.display = 'flex';
+        }
+
+        /* --- GESTION SERVEURS --- */
+        function openUsersModal() {
+            renderUsersTable();
+            document.getElementById('usersModal').style.display = 'flex';
+        }
+
+        function closeUsersModal() {
+            document.getElementById('usersModal').style.display = 'none';
+        }
+
+        function renderUsersTable() {
+            const tbody = document.getElementById('usersListTable');
+            tbody.innerHTML = users.map(u => `
+                <tr>
+                    <td><strong>${u.username}</strong></td>
+                    <td>${u.name}</td>
+                    <td><span style="color:${u.role==='admin'?'#ff4757':'#00d2d3'}; font-weight:bold;">${u.role.toUpperCase()}</span></td>
+                    <td>
+                        <button onclick="fillUserForm('${u.username}')" style="background:#eccc68; border:none; padding:2px 6px; border-radius:3px; cursor:pointer;">✏️</button>
+                        ${u.role !== 'admin' ? `<button onclick="deleteUser('${u.username}')" style="background:#ff4757; color:white; border:none; padding:2px 6px; border-radius:3px; cursor:pointer;">🗑️</button>` : ''}
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        function fillUserForm(username) {
+            const u = users.find(x => x.username === username);
+            if(u) {
+                document.getElementById('newUsername').value = u.username;
+                document.getElementById('newName').value = u.name;
+                document.getElementById('newPassword').value = u.password;
+            }
+        }
+
+        function saveUser() {
+            const username = document.getElementById('newUsername').value.trim().toLowerCase();
+            const name = document.getElementById('newName').value.trim();
+            const password = document.getElementById('newPassword').value.trim();
+
+            if(!username || !name || !password) {
+                alert("Veuillez remplir tous les champs!");
+                return;
+            }
+
+            const existingIndex = users.findIndex(u => u.username.toLowerCase() === username);
+
+            if(existingIndex !== -1) {
+                users[existingIndex].name = name;
+                users[existingIndex].password = password;
+            } else {
+                users.push({ username, name, password, role: 'staff' });
+            }
+
+            db.ref('users').set(users); // Sync Cloud
+            renderUsersTable();
+
+            document.getElementById('newUsername').value = '';
+            document.getElementById('newName').value = '';
+            document.getElementById('newPassword').value = '';
+        }
+
+        function deleteUser(username) {
+            if(confirm(`Supprimer le serveur ${username}?`)) {
+                users = users.filter(u => u.username !== username);
+                db.ref('users').set(users);
+                renderUsersTable();
+            }
+        }
+
+        /* --- POS LOGIC --- */
+        function loadMenu() {
+            const container = document.getElementById('menu-items');
+            container.innerHTML = menu.map(p => `
+                <div class="card" onclick="addToOrder(${p.id})">
+                    <h4>${p.name}</h4>
+                    <p>${p.price.toFixed(3)} DT</p>
+                </div>
+            `).join('');
+        }
+
+        function addToOrder(id) {
+            const item = menu.find(p => p.id === id);
+            const exist = currentOrder.find(o => o.id === id);
+            
+            if(exist) {
+                exist.qty++;
+            } else {
+                currentOrder.push({ ...item, qty: 1, minQty: 0 });
+            }
+            updateTicket();
+        }
+
+        function changeQty(id, delta) {
+            const item = currentOrder.find(o => o.id === id);
+            if(item) {
+                if (currentUser.role !== 'admin' && delta < 0 && item.qty <= (item.minQty || 1)) return;
+                item.qty += delta;
+                if(item.qty <= 0) {
+                    currentOrder = currentOrder.filter(o => o.id !== id);
+                }
+            }
+            updateTicket();
+        }
+
+        function calculateChange() {
+            const total = currentOrder.reduce((sum, item) => sum + (item.price * item.qty), 0);
+            const cash = parseFloat(document.getElementById('cashGiven').value) || 0;
+            const change = cash - total;
+
+            const changeDisplay = document.getElementById('changeAmount');
+            if (change >= 0) {
+                changeDisplay.innerText = change.toFixed(3) + ' DT';
+                changeDisplay.style.color = '#e67e22';
+            } else {
+                changeDisplay.innerText = '0.000 DT';
+            }
+        }
+
+        function setCash(amount) {
+            document.getElementById('cashGiven').value = amount;
+            calculateChange();
+        }
+
+        function updateTicket() {
+            const container = document.getElementById('ticket-list');
+            if(currentOrder.length === 0) {
+                container.innerHTML = '<p style="color: #888; text-align: center;">Mawjoud hatta chay fil ticket...</p>';
+                document.getElementById('total-price').innerText = '0.000 DT';
+                document.getElementById('cashGiven').value = '';
+                calculateChange();
+                return;
+            }
+
+            let total = 0;
+            container.innerHTML = currentOrder.map(item => {
+                const subtotal = item.price * item.qty;
+                total += subtotal;
+
+                const isMinReached = (item.qty <= (item.minQty || 1));
+                const disableMinus = (currentUser.role !== 'admin' && isMinReached) ? 'disabled style="opacity:0.3; cursor:not-allowed;"' : '';
+
+                return `
+                    <div class="item-row">
+                        <div>
+                            <strong>${item.name}</strong><br>
+                            <small>${item.price.toFixed(3)} x ${item.qty}</small>
+                        </div>
+                        <div>
+                            <button class="btn-qty" ${disableMinus} onclick="changeQty(${item.id}, -1)">-</button>
+                            <span style="margin: 0 5px;">${item.qty}</span>
+                            <button class="btn-qty" onclick="changeQty(${item.id}, 1)">+</button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            document.getElementById('total-price').innerText = total.toFixed(3) + ' DT';
+            calculateChange();
+        }
+
+        function validerCommande() {
+            if(!currentUser || currentOrder.length === 0) return;
+
+            const now = new Date();
+            const timeStr = now.getHours().toString().padStart(2, '0') + ':' + now.getMinutes().toString().padStart(2, '0');
+            const total = currentOrder.reduce((sum, item) => sum + (item.price * item.qty), 0);
+            const details = currentOrder.map(i => `${i.qty}x ${i.name}`).join(', ');
+
+            const orderData = {
+                id: editingOrderId || Date.now(),
+                time: timeStr,
+                username: currentUser.username,
+                server: currentUser.name,
+                details: details,
+                total: total,
+                items: JSON.parse(JSON.stringify(currentOrder))
+            };
+
+            // Push/Update directly to Cloud Firebase Database
+            db.ref('orders/' + orderData.id).set(orderData);
+
+            if (editingOrderId !== null) {
+                cancelModificationMode();
+            }
+
+            currentOrder = [];
+            document.getElementById('cashGiven').value = '';
+            
+            const orderSec = document.getElementById('orderSection');
+            orderSec.classList.add('flash-success');
+            setTimeout(() => orderSec.classList.remove('flash-success'), 300);
+
+            updateTicket();
+        }
+
+        function editOrder(id) {
+            const targetOrder = dailyOrders.find(o => o.id === id);
+            if (!targetOrder) return;
+
+            editingOrderId = id;
+            currentOrder = targetOrder.items.map(item => ({
+                ...item,
+                minQty: item.qty
+            }));
+
+            document.getElementById('modBanner').style.display = 'block';
+            document.getElementById('modOrderId').innerText = id.toString().slice(-4);
+            
+            if(currentUser.role === 'admin') {
+                document.getElementById('modAdminNotice').innerText = "🔓 Privilège Admin: Tnajjem tzid w tna99es kima tḥeb!";
+            } else {
+                document.getElementById('modAdminNotice').innerText = "🔒 Khaddem: Ajout seulement.";
+            }
+
+            document.getElementById('payBtn').innerText = 'Valider Modification 🔄';
+            document.getElementById('payBtn').style.background = '#eccc68';
+            document.getElementById('payBtn').style.color = '#2f3542';
+
+            updateTicket();
+        }
+
+        function cancelModificationMode() {
+            editingOrderId = null;
+            document.getElementById('modBanner').style.display = 'none';
+            document.getElementById('payBtn').innerText = 'Valider & Payer 💵';
+            document.getElementById('payBtn').style.background = '#2ed573';
+            document.getElementById('payBtn').style.color = 'white';
+        }
+
+        function updateCaisse() {
+            if(!currentUser) return;
+
+            const historyContainer = document.getElementById('history-list');
+            
+            let filteredOrders = dailyOrders;
+            if(currentUser.role !== 'admin') {
+                filteredOrders = dailyOrders.filter(o => o.username === currentUser.username);
+            }
+
+            const totalRecette = filteredOrders.reduce((sum, o) => sum + o.total, 0);
+
+            document.getElementById('stat-total').innerText = totalRecette.toFixed(3) + ' DT';
+            document.getElementById('stat-count').innerText = filteredOrders.length;
+
+            if(filteredOrders.length === 0) {
+                historyContainer.innerHTML = '<tr><td colspan="5" style="text-align:center; color:#a4b0be;">Hatta commande ma tet9aydet...</td></tr>';
+                return;
+            }
+
+            historyContainer.innerHTML = filteredOrders.map(o => `
+                <tr>
+                    <td><strong>${o.time}</strong></td>
+                    <td><span style="color:#00d2d3">👤 ${o.server}</span></td>
+                    <td>${o.details}</td>
+                    <td><strong>${o.total.toFixed(3)} DT</strong></td>
+                    <td><button class="btn-action btn-edit" onclick="editOrder(${o.id})">✏️ Modifier</button></td>
+                </tr>
+            `).join('');
+        }
+
+        function resetCaisse() {
+            if(confirm("Réinitialiser la caisse du jour pour TOUS les serveurs?")) {
+                db.ref('orders').remove();
+            }
+        }
+
+        loadMenu();
+    </script>
+</body>
+</html>
